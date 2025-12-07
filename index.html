@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deal zu Make senden</title>
+    <script src="https://api.bitrix24.com/api/v1/"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            padding: 15px;
+            background: #ffffff;
+        }
+        
+        .send-button {
+            background: linear-gradient(180deg, #55d0e0, #2fc7f7);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 15px;
+            font-weight: 500;
+            border-radius: 4px;
+            cursor: pointer;
+            width: 100%;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .send-button:hover {
+            background: linear-gradient(180deg, #4ac5d6, #28b5e6);
+            box-shadow: 0 3px 6px rgba(0,0,0,0.15);
+            transform: translateY(-1px);
+        }
+        
+        .send-button:active {
+            transform: translateY(0);
+        }
+        
+        .send-button:disabled {
+            background: #e0e0e0;
+            color: #999;
+            cursor: not-allowed;
+            box-shadow: none;
+            transform: none;
+        }
+        
+        .status {
+            margin-top: 12px;
+            padding: 10px 12px;
+            border-radius: 4px;
+            font-size: 13px;
+            text-align: center;
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+        
+        .status.show {
+            display: block;
+        }
+        
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        .status.loading {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .deal-info {
+            margin-top: 12px;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #6c757d;
+        }
+    </style>
+</head>
+<body>
+    <button class="send-button" id="sendBtn" onclick="sendToMake()">
+        📤 An Make senden
+    </button>
+    <div class="status" id="status"></div>
+    <div class="deal-info" id="dealInfo"></div>
+
+    <script>
+        let dealId = null;
+        const MAKE_WEBHOOK = 'https://hook.eu2.make.com/h5urq26g592h25joprb3c8jt27m2q57h';
+
+        // Bitrix24 initialisieren
+        BX24.init(function() {
+            console.log('BX24 initialisiert');
+            
+            // Deal-ID aus dem Placement-Context holen
+            const placement = BX24.placement.info();
+            console.log('Placement Info:', placement);
+            
+            if (placement && placement.options) {
+                dealId = placement.options.ID;
+                console.log('Deal-ID geladen:', dealId);
+                document.getElementById('dealInfo').textContent = 'Deal-ID: ' + dealId + ' geladen';
+            } else {
+                console.error('Keine Deal-ID gefunden in Placement');
+                document.getElementById('dealInfo').textContent = '⚠️ Keine Deal-ID gefunden';
+            }
+        });
+
+        function showStatus(message, type) {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = message;
+            statusEl.className = 'status show ' + type;
+            
+            if (type === 'success') {
+                setTimeout(() => {
+                    statusEl.classList.remove('show');
+                }, 4000);
+            }
+        }
+
+        function sendToMake() {
+            const btn = document.getElementById('sendBtn');
+            
+            if (!dealId) {
+                showStatus('❌ Deal-ID nicht gefunden', 'error');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = '⏳ Sende Daten...';
+            showStatus('Lade Deal-Informationen...', 'loading');
+
+            // Deal-Daten von Bitrix24 abrufen
+            BX24.callMethod('crm.deal.get', { id: dealId }, function(result) {
+                console.log('API Antwort:', result);
+                
+                if (result.error()) {
+                    console.error('API Fehler:', result.error());
+                    showStatus('❌ Fehler beim Laden: ' + result.error(), 'error');
+                    btn.disabled = false;
+                    btn.textContent = '📤 An Make senden';
+                    return;
+                }
+
+                const deal = result.data();
+                console.log('Deal-Daten:', deal);
+                
+                // Payload für Make vorbereiten
+                const payload = {
+                    dealId: dealId,
+                    title: deal.TITLE || '',
+                    stage: deal.STAGE_ID || '',
+                    amount: deal.OPPORTUNITY || 0,
+                    currency: deal.CURRENCY_ID || '',
+                    assignedById: deal.ASSIGNED_BY_ID || '',
+                    companyId: deal.COMPANY_ID || '',
+                    contactId: deal.CONTACT_ID || '',
+                    createdDate: deal.DATE_CREATE || '',
+                    modifiedDate: deal.DATE_MODIFY || '',
+                    closeDate: deal.CLOSEDATE || '',
+                    probability: deal.PROBABILITY || 0,
+                    categoryId: deal.CATEGORY_ID || '',
+                    timestamp: new Date().toISOString(),
+                    source: 'bitrix24_widget'
+                };
+
+                console.log('Sende Payload an Make:', payload);
+
+                // An Make senden
+                fetch(MAKE_WEBHOOK, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                })
+                .then(response => {
+                    console.log('Make Response Status:', response.status);
+                    if (response.ok) {
+                        showStatus('✅ Erfolgreich an Make gesendet!', 'success');
+                        
+                        // Kommentar in Timeline hinzufügen
+                        BX24.callMethod('crm.timeline.comment.add', {
+                            fields: {
+                                ENTITY_ID: dealId,
+                                ENTITY_TYPE: 'deal',
+                                COMMENT: '✓ Deal-Daten an Make gesendet (ID: ' + dealId + ')'
+                            }
+                        }, function(commentResult) {
+                            if (commentResult.error()) {
+                                console.warn('Timeline-Kommentar konnte nicht erstellt werden:', commentResult.error());
+                            }
+                        });
+                    } else {
+                        showStatus('❌ Fehler beim Senden (HTTP ' + response.status + ')', 'error');
+                    }
+                })
+                .catch(error => {
+                    console.error('Fetch Fehler:', error);
+                    showStatus('❌ Netzwerkfehler: ' + error.message, 'error');
+                })
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.textContent = '📤 An Make senden';
+                });
+            });
+        }
+    </script>
+</body>
+</html>
